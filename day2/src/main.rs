@@ -64,6 +64,7 @@ fn longest_path(program: &str) -> usize {
     path_len
 }
 
+#[cfg(test)]
 mod test {
     #[test]
     fn test_count_path() {
