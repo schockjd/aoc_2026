@@ -9,63 +9,47 @@ fn main() {
         sum += c;
     }
     println!("Total cost: {}", sum);
+
+    let mut big_bar = data.clone();
+    big_bar.retain(|c| c != '\n');
+    println!("Big bar cost: {}", cost(&big_bar));
 }
 
-const CHARS: &[char] = &['r', 'g', 'b', 'o', 'v', 'y'];
-
 fn check_tiled(tile: &str, code: &str) -> bool {
-    if tile.is_empty() { return false }
-    if tile == code { return true }
+    if tile.is_empty() {
+        return false;
+    }
+    if tile == code {
+        return true;
+    }
 
-
-    let tile_chars: Vec<char> = tile.chars().collect();
+    let mut tile_chars: Vec<char> = tile.chars().collect();
     for (index, c) in code.chars().enumerate() {
         if c == '?' {
             continue;
         }
-        if tile_chars[index % tile_chars.len()] != c {
+
+        let tile_idx = index % tile_chars.len();
+        if tile_chars[tile_idx] == '?' {
+            tile_chars[tile_idx] = c;
+            continue;
+        }
+
+        if tile_chars[tile_idx] != c {
             return false;
         }
     }
     true
 }
 
-fn recurse_cost(tile: &str, code: &str, required_chars: &[&char]) -> Option<usize> {
-    // base case
-    if tile.len() > code.len() {
-        return None;
-    }
-
-    //println!("recurse_cost(tile: {}, code: {})\n", tile, code);
-
-    // base case
-    if check_tiled(tile, code) {
-        //println!("found: {}", tile);
-        return Some(tile.len());
-    }
-
-    let mut costs = Vec::new();
-
-    let mut new_tile = tile.to_string();
-    for c in required_chars {
-        new_tile.push(**c);
-        if let Some(cost) = recurse_cost(&new_tile, code, required_chars) {
-            costs.push(cost);
-        }
-        new_tile.pop();
-    }
-    costs.iter().min().cloned()
-}
-
 fn cost(code: &str) -> usize {
-    let valid_chars = CHARS.iter().filter(|&&c| code.contains(c)).collect::<Vec<&char>>();
-    if valid_chars.is_empty() {
-        return 1;
+    for s in 0..=code.len() {
+        let tile = &code[0..s];
+        if check_tiled(tile, code) {
+            return tile.len();
+        }
     }
-    match recurse_cost("", code, &valid_chars) {
-        Some(cost) => cost,
-        None => panic!("Failed to calculate cost for code: {}", code),
-    }
+    unreachable!("No valid tile found for code: {}", code)
 }
 
 #[cfg(test)]
@@ -81,5 +65,13 @@ mod test {
         assert_eq!(super::cost("yg"), 2);
         assert_eq!(super::cost("o?v??"), 3);
         assert_eq!(super::cost("yg??b"), 5);
+    }
+
+    #[test]
+    fn test_big_bar_cost() {
+        assert_eq!(
+            super::cost("rro???g?g?????r???????g???yy?v?o???vb?g???y??v?or????r?o????????r??v?r"),
+            16
+        );
     }
 }
