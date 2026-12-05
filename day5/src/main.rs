@@ -7,6 +7,11 @@ fn main() {
     let mut result = recurse_set(&buttons, 0, Vec::new());
     result.insert(0);
     println!("{:?}", result.iter().sum::<usize>());
+
+    let mut result2 = BTreeSet::new();
+    result2.insert(0);
+    recurse_set2(&buttons, 0, Vec::new(), &mut result2);
+    println!("{:?}", result2.iter().sum::<usize>());
 }
 
 fn recurse_set(buttons: &[Button], current: usize, pressed_buttons: Vec<Button>) -> BTreeSet<usize> {
@@ -25,6 +30,23 @@ fn recurse_set(buttons: &[Button], current: usize, pressed_buttons: Vec<Button>)
 
     }
     result
+}
+
+fn recurse_set2(buttons: &[Button], current: usize, pressed_buttons: Vec<Button>, set: &mut BTreeSet<usize>) {
+    // recursive case
+    for button in buttons {
+        let next_current = button.execute(current);
+        if next_current > 9999 {
+            continue;
+        }
+        if set.contains(&next_current) {
+            continue;
+        }
+        set.insert(next_current);
+        let mut next_pressed_buttons = pressed_buttons.clone();
+        next_pressed_buttons.push(*button);
+        recurse_set2(buttons, next_current, next_pressed_buttons, set);
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -159,6 +181,17 @@ mod tests {
         result.sort();
         println!("{:?}", result);
         assert_eq!(result.iter().sum::<usize>(), 4268);
+
+    }
+
+    #[test]
+    fn test_recurse_set2() {
+        let buttons = Button::from_str(EXAMPLE);
+        let mut result = BTreeSet::new();
+        result.insert(0);
+        recurse_set2(&buttons, 0, Vec::new(), &mut result);
+        let result = result.iter().copied().collect::<Vec<usize>>();
+        assert_eq!(result.iter().sum::<usize>(), 35332647);
 
     }
 }
