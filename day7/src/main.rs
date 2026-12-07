@@ -1,23 +1,18 @@
 use std::{collections::HashSet, fs, sync::LazyLock};
 
 use regex::Regex;
-use std::collections::HashMap;
+use z3::{Solver, ast::Complex, ast::Real};
 
 fn main() {
     let data = fs::read_to_string("input.txt").unwrap();
     let rules = Rule::parse_rules(&data);
-    //let shovel = resolve_rule("SHOVEL", &rules, Vec::new());
-    //println!("SHOVEL is at {:?}", shovel);
-    //let x = resolve_rule("X", &rules, Vec::new());
-    //println!("X is at {:?}", x);
-    let (resolved, unresolved) = resolve_bottom_up(&rules);
-    let x = resolved.get("X");
-    println!("X is at {:?}", x);
-    //let resolved_keys = resolved.keys().cloned().collect::<HashSet<_>>();
-    //let unresolved_keys = unresolved.keys().cloned().collect::<HashSet<_>>();
-    //println!("Resolved keys: {:?}", resolved_keys);
-    //println!("Unresolved keys: {:?}", unresolved_keys);
-    //println!("Keys in both: {:?}", resolved_keys.intersection(&unresolved_keys).cloned().collect::<HashSet<_>>());
+    let solver = resolve_z3(&rules);
+
+    let shovel = Complex::new_const("SHOVEL".to_string());
+    let x = Complex::new_const("X".to_string());
+    let solution = solver.solutions([shovel, x], false).next().unwrap();
+    println!("SHOVEL is at {:?}", solution[0]);
+    println!("X is at {:?}", solution[1]);
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -25,7 +20,6 @@ enum Rule {
     AbsPoint(String, (isize, isize)),           //X is at 123,456
     RelPoint(String, (isize, isize), String),   //Y is -2,+8 from X
     Between(String, String, String),             //Z is between X and Y (Z = (X + Y) / 2)
-    InverseBetween(String, String, String)          //X = 2*Z - Y
 }
 
 static ABS_POINT_REGEX: LazyLock<Regex> = LazyLock::new(|| {
@@ -61,180 +55,53 @@ impl Rule {
         }
         unimplemented!()
     }
-    fn parse_rules(input: &str) -> HashMap<String, HashSet<Rule>> {
-        let mut rules: HashMap<String, HashSet<Rule>> = HashMap::new();
+
+    fn parse_rules(input: &str) -> HashSet<Rule> {
+        let mut rules = HashSet::new();
         for line in input.lines() {
             let rule = Self::parse_rule(line);
-            match &rule {
-                Rule::AbsPoint(name, _) => { rules.entry(name.clone()).or_default().insert(rule.clone()); },
-                Rule::RelPoint(name, _, _) => { rules.entry(name.clone()).or_default().insert(rule.clone()); },
-                Rule::Between(name, _, _) => { rules.entry(name.clone()).or_default().insert(rule.clone()); },
-                _ => unreachable!()
-            }
+            rules.insert(rule);
         }
-        // for rule_set in rules.clone().values() {
-        //     for rule in rule_set {
-        //         match rule {
-        //             Rule::AbsPoint(_, _) => (),
-        //             Rule::Between(z, x, y) => {
-        //                 let inverse = Rule::InverseBetween(x.clone(), z.clone(), y.clone());
-        //                 rules.entry(x.clone()).or_default().insert(inverse);
-        //                 let inverse = Rule::InverseBetween(y.clone(), z.clone(), x.clone());
-        //                 rules.entry(y.clone()).or_default().insert(inverse);
-        //             },
-        //             Rule::RelPoint(name, delta, from) => {
-        //                 let inverse = Rule::RelPoint(from.clone(), (-delta.0, -delta.1), name.clone());
-        //                 rules.entry(from.clone()).or_default().insert(inverse);
-        //             },
-        //             Rule::InverseBetween(_,_,_) => ()
-        //         }
-        //     }
-        // }
         rules
     }
+
     #[allow(dead_code)]
     fn name(&self) -> &str {
         match self {
             Rule::AbsPoint(name, _) => name,
             Rule::RelPoint(name, _, _) => name,
             Rule::Between(name, _, _) => name,
-            Rule::InverseBetween(name, _, _) => name,
         }
     }
 }
 
-#[allow(dead_code)]
-fn resolve_rule(name: &str, rules: &HashMap<String, HashSet<Rule>>, visited: Vec<String>) -> Option<(isize, isize)> {
-    let width = visited.len()*2;
-    println!("{:width$}Resolving rule for {}, visited: {:?}", "", name, visited, width=width);
-    println!("{:width$}  Rules for {} {:?}:", "", name, rules.get(name)?, width=width);
 
-    for rule in rules.get(name)?.iter() {
-        println!("{:width$}  Checking rule: {:?}", "", rule, width=width);
+fn resolve_z3(rules: &HashSet<Rule>) -> Solver{
+    let solver = Solver::new();
+
+    for rule in rules {
         match rule {
             Rule::AbsPoint(name, (x, y)) => {
-                println!("{:width$}  Resolving rule {} absolute point: ({}, {})", "", name, x, y, width=width);
-                return Some((*x, *y));
-            },
+                // Add constraints for absolute points
+                let point = Complex::new(&Real::from_rational(*x as i64, 1), &Real::from_rational(*y as i64, 1));
+                solver.assert(Complex::new_const(name.clone()).eq(&point));
+            }
             Rule::RelPoint(name, (dx, dy), from) => {
-                if visited.iter().any(|r| r == from) {
-                    println!("{:width$}  Depends on {} in visited list", "", from, width=width);
-                    continue;
-                }
-                //println!("{:width$}  Checking rule {} relative point {dx},{dy} from {}", "", name, from, width=width);
-                let mut new_visited = visited.clone();
-                new_visited.push(name.to_string());
-                let Some((fx, fy)) = resolve_rule(from, rules, new_visited) else { continue; };
-                let out = (fx + dx, fy + dy);
-                println!("{:width$}  Resolved rule {} relative point {dx},{dy} from {} to {:?}", "", name, from, out, width=width);
-                return Some(out);
-            },
+                // Add constraints for relative points
+                let delta = Complex::new(&Real::from_rational(*dx as i64, 1), &Real::from_rational(*dy as i64, 1));
+                let from_point = Complex::new_const(from.clone());
+                solver.assert(Complex::new_const(name.clone()).eq(&from_point + &delta));
+            }
             Rule::Between(name, a, b) => {
-                if visited.iter().any(|r| r == a || r == b) {
-                    println!("{:width$}  Depends on {} or {} in visited list", "", a, b, width=width);
-                    continue;
-                }
-                //println!("{:width$}  Resolving rule {} between {} and {}", "", name, a, b, width=width);
-                let mut new_visited = visited.clone();
-                new_visited.push(name.to_string());
-                let Some((ax, ay)) = resolve_rule(a, rules, new_visited.clone()) else { continue; };
-                let Some((bx, by)) = resolve_rule(b, rules, new_visited) else { continue; };
-                let out = ((ax + bx) / 2, (ay + by) / 2);
-                println!("{:width$}  Resolved rule {} between {} and {} to {:?}", "", name, a, b, out, width=width);
-                return Some(out);
-            },
-            Rule::InverseBetween(name, a, b) => {
-                if visited.iter().any(|r| r == a || r == b) {
-                    println!("{:width$}  Depends on {} or {} in visited list", "", a, b, width=width);
-                    continue;
-                }
-                //println!("{:width$}  Resolving inverse rule {} between {} and {}", "", name, a, b, width=width);
-                let mut new_visited = visited.clone();
-                new_visited.push(name.to_string());
-                let Some((ax, ay)) = resolve_rule(a, rules, new_visited.clone()) else { continue; };
-                let Some((bx, by)) = resolve_rule(b, rules, new_visited) else { continue; };
-                let out = (2 * ax - bx, 2 * ay - by);
-                println!("{:width$}  Resolved inverse rule {} between {} and {} to {:?}", "", name, a, b, out, width=width);
-                return Some(out);
+                // Add constraints for between points
+                let midpoint = Complex::new_const(name.clone());
+                let a = Complex::new_const(a.clone());
+                let b = Complex::new_const(b.clone());
+                solver.assert(midpoint.eq( (&a + &b) / &Real::from_rational(2, 1)));
             }
         }
     }
-    println!("{:width$}  Could not resolve any rule for {}", "", name, width=width);
-    None
-}
-
-
-fn resolve_bottom_up(rules: &HashMap<String, HashSet<Rule>>) -> (HashMap<String, (isize, isize)>, HashMap<String, HashSet<Rule>>) {
-    let mut rules = rules.clone();
-    let mut resolved = HashMap::new();
-
-    loop {
-        let current_rules = rules.clone();
-        for key in rules.keys().cloned().collect::<Vec<_>>() {
-            let ruleset = current_rules.get(&key).unwrap();
-            for rule in ruleset {
-                match rule {
-                    Rule::AbsPoint(name, (x, y)) => {
-                        resolved.insert(name.clone(), (*x, *y));
-                        rules.remove(&key);
-                    }
-                    Rule::RelPoint(name, (dx, dy), from) => {
-                        if let Some(&(fx, fy)) = resolved.get(from) {
-                            resolved.insert(name.clone(), (fx + dx, fy + dy));
-                            rules.remove(&key);
-                        }
-                        if let Some(&(fx, fy)) = resolved.get(name) {
-                            resolved.insert(from.clone(), (fx - dx, fy - dy));
-                            rules.remove(from);
-                        }
-                    }
-                    Rule::Between(name, a, b) => {
-                        if let Some(&(ax, ay)) = resolved.get(a) {
-                            if let Some(&(bx, by) ) = resolved.get(b) {
-                                resolved.insert(name.clone(), ((ax + bx) / 2, (ay + by) / 2));
-                                rules.remove(&key);
-                            }
-                        }
-
-                        if let Some(&(zx, zy)) = resolved.get(name) {
-                            if let Some(&(ax, ay)) = resolved.get(a) {
-                                let bx = 2 * zx - ax;
-                                let by = 2 * zy - ay;
-                                resolved.insert(b.clone(), (bx, by));
-                                rules.remove(b);
-                            }
-                        }
-
-                        if let Some(&(zx, zy)) = resolved.get(name) {
-                            if let Some(&(bx, by)) = resolved.get(b) {
-                                let ax = 2 * zx - bx;
-                                let ay = 2 * zy - by;
-                                resolved.insert(a.clone(), (ax, ay));
-                                rules.remove(a);
-                            }
-                        }
-
-                    }
-                    _ => {}
-                    // Rule::InverseBetween(name, a, b) => {
-                    //     if let Some(&(ax, ay)) = resolved.get(a) {
-                    //         if let Some(&(bx, by)) = resolved.get(b) {
-                    //             resolved.insert(name.clone(), (2 * ax - bx, 2 * ay - by));
-                    //             rules.remove(&key);
-                    //         }
-                    //     }
-                    // }
-                }
-            }
-        }
-
-        if current_rules.len() == rules.len() {
-            break;
-        }
-        println!("Resolved {} rules", current_rules.len() - rules.len());
-    }
-
-    (resolved, rules)
+    solver
 }
 
 #[cfg(test)]
@@ -290,9 +157,14 @@ SHOVEL is between F and C
 F is at 9960,13817
 D is between E and B";
         let rules = Rule::parse_rules(INPUT);
-        assert!(rules.contains_key("SHOVEL"));
-        let shovel = resolve_rule("SHOVEL", &rules, Vec::new());
-        println!("SHOVEL is at {:?}", shovel);
-        assert_eq!(shovel, Some((10185, 13797)));
+
+        let solver = resolve_z3(&rules);
+        let shovel = Complex::new_const("SHOVEL".to_string());
+
+        let solution = solver.solutions([shovel], false).next().unwrap();
+        let shovel = solution[0].as_rationals().unwrap();
+
+        println!("SHOVEL is at {:?}", solution);
+        assert_eq!(shovel,((10185,1),(13797,1)));
     }
 }
