@@ -1,5 +1,5 @@
 use core::net;
-use std::{arch::naked_asm, fs, ops::Range};
+use std::{arch::naked_asm, cmp::min, fs, ops::Range, result};
 
 fn main() {
     let data = fs::read_to_string("input.txt").expect("Failed to read input.txt");
@@ -100,25 +100,47 @@ fn print_extend_seed(seed: &str, length: usize) {
 //     }
 // }
 
-fn recursive_triangle(base_cases: &[String], triangle: usize, range: Range<usize>) -> String {
+fn recursive_triangle(base_cases: &[String], range: Range<usize>) -> String {
+    let triangle = (((8.0*(range.start as f64) + 1.0).sqrt() - 1.0) / 2.0).floor() as usize;
+    println!("Entering recursive_triangle with triangle: {}, range: {:?}", triangle, range);
     if triangle < base_cases.len() {
-        return base_cases[triangle].clone();
+        let result = base_cases[triangle].clone();
+        println!("Base case hit for triangle {}, returning result: {}", triangle, result);
+        return result;
     }
 
     let mut x = range.start;
+    let mut strings: Vec<String> = Vec::new();
     loop {
+        if x >= range.end {
+            break;
+        }
         let next_triangle = (((8.0*(x as f64) + 1.0).sqrt() - 1.0) / 2.0).floor() as usize;
-        let next_triangle_base = next_triangle * (next_triangle + 1) / 2;
-        let next_triangle_end = (next_triangle + 1) * (next_triangle + 2) / 2;
+        let next_range_start =  next_triangle + next_triangle - x;
+        let next_range_end = min(next_triangle + next_triangle, range.end);
+        strings.push(recursive_triangle(base_cases,next_range_start..next_range_end));
+        x = next_range_end;
+    }
+    strings.into_iter().fold(String::new(), |acc, s| acc + s.chars().rev().collect::<String>().as_str())
+}
+
+fn base_cases(seed: &str) -> Vec<String> {
+    let mut cases = Vec::new();
+    let mut seed = seed.to_string();
+
+    for step in 0..seed.len() {
+        let addition = seed[step..step+step+1].to_string();
+        let addition = addition.chars().rev().collect::<String>();
+        //println!("Addition: {}", addition);
+        seed.push_str(&addition);
+        cases.push(addition);
     }
 
-
-    // Implementation goes here
-    todo!()
+    cases
 }
 
 fn extended_password(seed: &str, start: usize, length: usize) -> String {
-   return recursive_triangle(seed, Range { start: start-1, end:start-1+length}, 0)
+   return recursive_triangle(&base_cases(seed), Range { start: start-1, end:start-1+length})
 }
 
 #[cfg(test)]
