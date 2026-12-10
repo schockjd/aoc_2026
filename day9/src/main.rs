@@ -1,6 +1,4 @@
-use std::{
-    collections::{BTreeMap, BTreeSet}, fs, sync::atomic::{AtomicUsize, Ordering},
-};
+use std::{fs, sync::atomic::{AtomicUsize, Ordering}};
 
 fn main() {
     let data = fs::read_to_string("input.txt").unwrap();
@@ -11,6 +9,18 @@ fn main() {
     println!("Spaces: {}", spaces);
     let cost = cost_board(&board);
     println!("Cost: {}", cost);
+    let mut max_connected_holds = 0;
+    for row in 0..board.len() {
+        for col in 0..board[row].len() {
+            if board[row][col] == '.' {
+                let connected_holes = find_connected_holes(&board, (row, col));
+                if connected_holes.len() > max_connected_holds {
+                    max_connected_holds = connected_holes.len();
+                }
+            }
+        }
+    }
+    println!("Max connected holes: {}", max_connected_holds);
     let loop_fill = loop_fill_board(&board);
     let cost = cost_board(&loop_fill);
     println!("Loop Fill Cost: {}", cost);
@@ -42,24 +52,29 @@ fn count_spaces(board: &Vec<Vec<char>>) -> usize {
     count
 }
 
-fn legal_placements(board: &Vec<Vec<char>>, row: usize, col: usize) -> BTreeSet<char> {
-    let mut set = BTreeSet::from(['|', '-', 'F', '7', 'L', 'J']);
+const ELEMENTS: [char; 6] = ['|', '-', 'F', '7', 'L', 'J'];
+fn index_of(element: char) -> usize {
+    ELEMENTS.iter().position(|&e| e == element).unwrap()
+}
+
+fn legal_placements(board: &Vec<Vec<char>>, row: usize, col: usize) -> Vec<char> {
+    let mut set = ELEMENTS.to_vec();
     // Up
     if row == 0 {
-        set.remove(&'|');
-        set.remove(&'L');
-        set.remove(&'J');
+        set[index_of('|')] = '#';
+        set[index_of('L')] = '#';
+        set[index_of('J')] = '#';
     } else {
         match board[row - 1][col] {
             '-' | 'L' | 'J' | '#' => {
-                set.remove(&'|');
-                set.remove(&'L');
-                set.remove(&'J');
+                set[index_of('|')] = '#';
+                set[index_of('L')] = '#';
+                set[index_of('J')] = '#';
             }
             '|' | 'F' | '7' => {
-                set.remove(&'-');
-                set.remove(&'F');
-                set.remove(&'7');
+                set[index_of('-')] = '#';
+                set[index_of('F')] = '#';
+                set[index_of('7')] = '#';
             }
             _ => (),
         }
@@ -67,20 +82,20 @@ fn legal_placements(board: &Vec<Vec<char>>, row: usize, col: usize) -> BTreeSet<
 
     // Down
     if row == board.len() - 1 {
-        set.remove(&'|');
-        set.remove(&'F');
-        set.remove(&'7');
+        set[index_of('|')] = '#';
+        set[index_of('F')] = '#';
+        set[index_of('7')] = '#';
     } else {
         match board[row + 1][col] {
             '-' | 'F' | '7' | '#' => {
-                set.remove(&'|');
-                set.remove(&'F');
-                set.remove(&'7');
+                set[index_of('|')] = '#';
+                set[index_of('F')] = '#';
+                set[index_of('7')] = '#';
             }
             '|' | 'L' | 'J' => {
-                set.remove(&'-');
-                set.remove(&'L');
-                set.remove(&'J');
+                set[index_of('-')] = '#';
+                set[index_of('L')] = '#';
+                set[index_of('J')] = '#';
             }
             _ => (),
         }
@@ -88,20 +103,20 @@ fn legal_placements(board: &Vec<Vec<char>>, row: usize, col: usize) -> BTreeSet<
 
     // Left
     if col == 0 {
-        set.remove(&'-');
-        set.remove(&'7');
-        set.remove(&'J');
+        set[index_of('-')] = '#';
+        set[index_of('7')] = '#';
+        set[index_of('J')] = '#';
     } else {
         match board[row][col - 1] {
             '|' | '7' | 'J' | '#' => {
-                set.remove(&'-');
-                set.remove(&'7');
-                set.remove(&'J');
+                set[index_of('-')] = '#';
+                set[index_of('7')] = '#';
+                set[index_of('J')] = '#';
             }
             '-' | 'F' | 'L' => {
-                set.remove(&'|');
-                set.remove(&'F');
-                set.remove(&'L');
+                set[index_of('|')] = '#';
+                set[index_of('F')] = '#';
+                set[index_of('L')] = '#';
             }
             _ => (),
         }
@@ -109,25 +124,25 @@ fn legal_placements(board: &Vec<Vec<char>>, row: usize, col: usize) -> BTreeSet<
 
     // Right
     if col == board[0].len() - 1 {
-        set.remove(&'-');
-        set.remove(&'F');
-        set.remove(&'L');
+        set[index_of('-')] = '#';
+        set[index_of('F')] = '#';
+        set[index_of('L')] = '#';
     } else {
         match board[row][col + 1] {
             '|' | 'F' | 'L' | '#' => {
-                set.remove(&'-');
-                set.remove(&'F');
-                set.remove(&'L');
+                set[index_of('-')] = '#';
+                set[index_of('F')] = '#';
+                set[index_of('L')] = '#';
             }
             '-' | '7' | 'J' => {
-                set.remove(&'|');
-                set.remove(&'7');
-                set.remove(&'J');
+                set[index_of('|')] = '#';
+                set[index_of('7')] = '#';
+                set[index_of('J')] = '#';
             }
             _ => (),
         }
     }
-    set
+    set.iter().filter(|&&c| c != '#').copied().collect()
 }
 
 fn fill_board(board: &Vec<Vec<char>>) -> Vec<Vec<char>> {
@@ -154,16 +169,25 @@ fn fill_board(board: &Vec<Vec<char>>) -> Vec<Vec<char>> {
     board
 }
 
+fn cost_for(element: char) -> usize {
+    match element {
+        '|' => 2,
+        '-' => 3,
+        'F' => 5,
+        '7' => 7,
+        'L' => 11,
+        'J' => 13,
+        _ => 0,
+    }
+}
+
 fn cost_board(board: &Vec<Vec<char>>) -> usize {
-    let cost = BTreeMap::from([('|', 2), ('-', 3), ('F', 5), ('7', 7), ('L', 11), ('J', 13)]);
 
     let mut total_cost = 0;
     for row in 0..board.len() {
         for col in 0..board[row].len() {
             let factor = 1 + row + col * 1000;
-            if let Some(cost) = cost.get(&board[row][col]) {
-                total_cost += cost * factor;
-            }
+            total_cost += cost_for(board[row][col]) * factor;
         }
     }
 
@@ -201,6 +225,30 @@ static LEAST_SPACES: AtomicUsize = AtomicUsize::new(usize::MAX);
 fn print_spaces(spaces: usize) {
     println!("Spaces: {}", spaces);
 }
+
+fn find_connected_holes(board: &Vec<Vec<char>>, start: (usize, usize)) -> Vec<(usize, usize)> {
+    let mut connected = Vec::new();
+    let mut stack = vec![start];
+    while let Some((row, col)) = stack.pop() {
+        if board[row][col] == '.' && !connected.contains(&(row, col)) {
+            connected.push((row, col));
+            if row > 0 {
+                stack.push((row - 1, col));
+            }
+            if row + 1 < board.len() {
+                stack.push((row + 1, col));
+            }
+            if col > 0 {
+                stack.push((row, col - 1));
+            }
+            if col + 1 < board[row].len() {
+                stack.push((row, col + 1));
+            }
+        }
+    }
+    connected
+}
+
 fn recursive_fill(board: &mut Vec<Vec<char>>, start: (usize, usize), current: (usize, usize), dir: Direction) -> Option<Vec<Vec<char>>> {
     //println!("Recursive fill called at position: {:?} with direction: {:?}", current, dir);
     //println!("Current board state:");
@@ -238,9 +286,17 @@ fn recursive_fill(board: &mut Vec<Vec<char>>, start: (usize, usize), current: (u
         current = next;
     }
 
+    let connected_holes = find_connected_holes(board, next);
+
     // tricky recursive case - the next position is a hole.
     for placement in legal_placements(board, next.0, next.1) {
         board[next.0][next.1] = placement;
+
+        if connected_holes.iter().any(|&(row, col)| legal_placements(board, row, col).is_empty()) {
+            board[next.0][next.1] = '.';
+            continue;
+        }
+
         if let Some(result) = recursive_fill(board, start, next, dir) {
             return Some(result);
         }
