@@ -1,4 +1,4 @@
-use std::{fs, sync::atomic::{AtomicUsize, Ordering}};
+use std::{collections::BTreeSet, fs, sync::atomic::{AtomicUsize, Ordering}};
 
 fn main() {
     let data = fs::read_to_string("input.txt").unwrap();
@@ -40,16 +40,24 @@ fn print_board(board: &Vec<Vec<char>>) {
     }
 }
 
-fn count_spaces(board: &Vec<Vec<char>>) -> usize {
+fn count_char(board: &Vec<Vec<char>>, target: char) -> usize {
     let mut count = 0;
     for row in board {
         for &cell in row {
-            if cell == '.' {
+            if cell == target {
                 count += 1;
             }
         }
     }
     count
+}
+
+fn count_spaces(board: &Vec<Vec<char>>) -> usize {
+    count_char(board, '.')
+}
+
+fn count_obstructions(board: &Vec<Vec<char>>) -> usize {
+    count_char(board, '#')
 }
 
 const ELEMENTS: [char; 6] = ['|', '-', 'F', '7', 'L', 'J'];
@@ -221,9 +229,10 @@ fn next_position(from: Direction, element: char) -> (isize, isize, Direction) {
 }
 
 static LEAST_SPACES: AtomicUsize = AtomicUsize::new(usize::MAX);
+static ITERATIONS: AtomicUsize = AtomicUsize::new(0);
 #[inline(never)]
-fn print_spaces(spaces: usize) {
-    println!("Spaces: {}", spaces);
+fn print_status(spaces: usize, iterations: usize) {
+    println!("Spaces: {}, Iterations: {}", spaces, iterations);
 }
 
 fn find_connected_holes(board: &Vec<Vec<char>>, start: (usize, usize)) -> Vec<(usize, usize)> {
@@ -249,7 +258,31 @@ fn find_connected_holes(board: &Vec<Vec<char>>, start: (usize, usize)) -> Vec<(u
     connected
 }
 
-fn recursive_fill(board: &mut Vec<Vec<char>>, start: (usize, usize), current: (usize, usize), dir: Direction) -> Option<Vec<Vec<char>>> {
+fn generate_placements(board: &mut Vec<Vec<char>>, holes: &[(usize, usize)]) -> BTreeSet<BTreeSet<(usize, usize, char)>> {
+    if holes.len() == 1 {
+        let mut placements = BTreeSet::new();
+        for placement in legal_placements(board, holes[0].0, holes[0].1) {
+            placements.insert(BTreeSet::from([(holes[0].0, holes[0].1, placement)]));
+        }
+        return placements;
+    }
+    let mut placements = BTreeSet::new();
+    let first_hole = holes[0];
+    for placement in legal_placements(board, first_hole.0, first_hole.1) {
+        board[first_hole.0][first_hole.1] = placement;
+        let sub_placements = generate_placements(board, &holes[1..]);
+        for sub_placement in &sub_placements {
+            let mut set = sub_placement.clone();
+            set.insert((first_hole.0, first_hole.1, placement));
+            placements.insert(set);
+        }
+        board[first_hole.0][first_hole.1] = '.';
+    }
+    placements
+}
+
+fn recursive_fill(board: &mut Vec<Vec<char>>, start: (usize, usize), current: (usize, usize), dir: Direction, path_len: usize) -> Option<Vec<Vec<char>>> {
+    ITERATIONS.fetch_add(1, Ordering::Relaxed);
     //println!("Recursive fill called at position: {:?} with direction: {:?}", current, dir);
     //println!("Current board state:");
     //print_board(board);
@@ -257,23 +290,34 @@ fn recursive_fill(board: &mut Vec<Vec<char>>, start: (usize, usize), current: (u
     let mut current = current;
     let mut dir = dir;
     let mut next;
+    let mut path_len = path_len;
     loop {
         let (drow, dcol, new_dir) = next_position(dir, board[current.0][current.1]);
         //input is such that we should always be able to move to the next without checking bounds.
         next = ((current.0 as isize + drow) as usize, (current.1 as isize + dcol) as usize);
         dir = new_dir;
+        path_len += 1;
 
         //println!("Next position: {:?} with new direction: {:?}", next, new_dir);
         //base case - we found a loop
         if next == start {
+            //println!("Loop detected at position: {:?}", next);
             // if all the spaces are filled, then the loop fills the board.
             let spaces = count_spaces(board);
             if spaces == 0 {
-                return Some(board.clone());
+                //println!("Path length: {}", path_len);
+                //println!("Obstructions: {}", count_obstructions(board));
+                //println!("Total: {}", path_len + count_obstructions(board));
+                //println!("Total Board Spaces: {}", board.len() * board[0].len());
+                if path_len + count_obstructions(board) == board.len() * board[0].len() {
+                    return Some(board.clone());
+                }
+                return None;
             } else {
                 if spaces < LEAST_SPACES.load(Ordering::Relaxed) {
                     LEAST_SPACES.store(spaces, Ordering::Relaxed);
-                    print_spaces(spaces);
+                    print_status(spaces, ITERATIONS.load(Ordering::Relaxed));
+                    //print_board(board);
                 }
                 return None;
             }
@@ -284,24 +328,34 @@ fn recursive_fill(board: &mut Vec<Vec<char>>, start: (usize, usize), current: (u
         }
         // simple iterative case - next placement is not a hole.
         current = next;
+
     }
 
     let connected_holes = find_connected_holes(board, next);
 
-    // tricky recursive case - the next position is a hole.
-    for placement in legal_placements(board, next.0, next.1) {
-        board[next.0][next.1] = placement;
-
-        if connected_holes.iter().any(|&(row, col)| legal_placements(board, row, col).is_empty()) {
-            board[next.0][next.1] = '.';
-            continue;
+    let placements = generate_placements(board, &connected_holes);
+    //println!("Generated placements: {:?}, Iterations: {:?}", placements.len(), ITERATIONS.load(Ordering::Relaxed));
+    //println!("Placements: {:?}", placements);
+    //println!("Current board:");
+    //print_board(board);
+    //println!("----");
+    for placement in placements {
+        for &(row, col, ch) in &placement {
+            board[row][col] = ch;
         }
-
-        if let Some(result) = recursive_fill(board, start, next, dir) {
+        //println!("Trying placement:");
+        //print_board(board);
+        //println!();
+        if let Some(result) = recursive_fill(board, start, next, dir, path_len) {
             return Some(result);
         }
-        board[next.0][next.1] = '.';
+        for &(row, col, _) in &placement {
+            board[row][col] = '.';
+        }
+        //println!("----");
     }
+    //println!("No valid placement found for this configuration.");
+    //println!();
 
     // if no placement works, return None
     None
@@ -328,8 +382,10 @@ fn loop_fill_board(board: &Vec<Vec<char>>) -> Vec<Vec<char>> {
                 let (drow, dcol, new_dir) = next_position(dir, board[row][col]);
                 let next = ((row as isize + drow) as usize, (col as isize + dcol) as usize);
 
-                if let Some(result) = recursive_fill(&mut board, start, next, new_dir) {
+                if let Some(result) = recursive_fill(&mut board, start, next, new_dir, 1) {
                     return result;
+                } else {
+                    panic!("Failed to fill board starting at position: {:?}", start)
                 }
             }
         }
