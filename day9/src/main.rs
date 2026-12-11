@@ -22,6 +22,107 @@ fn print_board(board: &Vec<Vec<char>>) {
     }
 }
 
+const PLACEMENTS: [char; 6] = ['-', 'F', '7', 'L', 'J', '|'];
+const fn index_of(c: char) -> usize {
+    let mut i = 0; 
+    while i < PLACEMENTS.len() {
+        if PLACEMENTS[i] == c {
+            return i;
+        }
+        i += 1;
+    }
+    panic!("Character not found in PLACEMENTS");
+}
+
+fn legal_placements(board: &Vec<Vec<char>>, row: usize, col: usize) -> Vec<char> {
+    let mut set = PLACEMENTS.to_vec();
+    // Up
+    if row == 0 {
+        set[index_of('|')] = '#';
+        set[index_of('L')] = '#';
+        set[index_of('J')] = '#';
+     } else {
+        match board[row - 1][col] {
+            '-' | 'L' | 'J' | '#' => {
+                set[index_of('|')] = '#';
+                set[index_of('L')] = '#';
+                set[index_of('J')] = '#';
+            }
+            '|' | 'F' | '7' => {
+                set[index_of('-')] = '#';
+                set[index_of('F')] = '#';
+                set[index_of('7')] = '#';
+            }
+            _ => (),
+        }
+    }
+
+    // Down
+    if row == board.len() - 1 {
+        set[index_of('|')] = '#';
+        set[index_of('F')] = '#';
+        set[index_of('7')] = '#';
+    } else {
+        match board[row + 1][col] {
+            '-' | 'F' | '7' | '#' => {
+                set[index_of('|')] = '#';
+                set[index_of('F')] = '#';
+                set[index_of('7')] = '#';
+            }
+            '|' | 'L' | 'J' => {
+                set[index_of('-')] = '#';
+                set[index_of('L')] = '#';
+                set[index_of('J')] = '#';
+            }
+            _ => (),
+        }
+    }
+
+    // Left
+    if col == 0 {
+        set[index_of('-')] = '#';
+        set[index_of('7')] = '#';
+        set[index_of('J')] = '#';
+    } else {
+        match board[row][col - 1] {
+            '|' | '7' | 'J' | '#' => {
+                set[index_of('-')] = '#';
+                set[index_of('7')] = '#';
+                set[index_of('J')] = '#';
+            }
+            '-' | 'F' | 'L' => {
+                set[index_of('|')] = '#';
+                set[index_of('F')] = '#';
+                set[index_of('L')] = '#';
+            }
+            _ => (),
+        }
+    }
+
+    // Right
+    if col == board[0].len() - 1 {
+        set[index_of('-')] = '#';
+        set[index_of('F')] = '#';
+        set[index_of('L')] = '#';
+    } else {
+        match board[row][col + 1] {
+            '|' | 'F' | 'L' | '#' => {
+                set[index_of('-')] = '#';
+                set[index_of('F')] = '#';
+                set[index_of('L')] = '#';
+            }
+            '-' | '7' | 'J' => {
+                set[index_of('|')] = '#';
+                set[index_of('7')] = '#';
+                set[index_of('J')] = '#';
+            }
+            _ => (),
+        }
+    }
+    set.iter().filter(|x| **x != '#').copied().collect()
+}
+
+
 fn fill_board(board: &Vec<Vec<char>>) -> Vec<Vec<char>> {
     let mut board = board.clone();
 
@@ -29,93 +130,10 @@ fn fill_board(board: &Vec<Vec<char>>) -> Vec<Vec<char>> {
         let mut changed = false;
         for row in 0..board.len() {
             for col in 0..board[row].len() {
-                let mut set = BTreeSet::from(['|', '-', 'F', '7', 'L', 'J']);
-                // Up
-                if row == 0 {
-                    set.remove(&'|');
-                    set.remove(&'L');
-                    set.remove(&'J');
-                } else {
-                    match board[row - 1][col] {
-                        '-' | 'L' | 'J' | '#'=> {
-                            set.remove(&'|');
-                            set.remove(&'L');
-                            set.remove(&'J');
-                        },
-                        '|' | 'F' | '7' => {
-                            set.remove(&'-');
-                            set.remove(&'F');
-                            set.remove(&'7');
-                        }
-                        _ => ()
-                    }
-                }
-
-                // Down
-                if row == board.len() - 1 {
-                    set.remove(&'|');
-                    set.remove(&'F');
-                    set.remove(&'7');
-                } else {
-                    match board[row + 1][col] {
-                        '-' | 'F' | '7' | '#'=> {
-                            set.remove(&'|');
-                            set.remove(&'F');
-                            set.remove(&'7');
-                        },
-                        '|' | 'L' | 'J' => {
-                            set.remove(&'-');
-                            set.remove(&'L');
-                            set.remove(&'J');
-                        },
-                        _ => ()
-                    }
-                }
-
-                // Left
-                if col == 0 {
-                    set.remove(&'-');
-                    set.remove(&'7');
-                    set.remove(&'J');
-                } else {
-                    match board[row][col - 1] {
-                        '|' | '7' | 'J' | '#' => {
-                            set.remove(&'-');
-                            set.remove(&'7');
-                            set.remove(&'J');
-                        },
-                        '-' | 'F' | 'L' => {
-                            set.remove(&'|');
-                            set.remove(&'F');
-                            set.remove(&'L');
-                        },
-                        _ => ()
-                    }
-                }
-
-                // Right
-                if col == board[0].len() - 1 {
-                    set.remove(&'-');
-                    set.remove(&'F');
-                    set.remove(&'L');
-                } else {
-                    match board[row][col + 1] {
-                        '|' | 'F' | 'L' | '#'=> {
-                            set.remove(&'-');
-                            set.remove(&'F');
-                            set.remove(&'L');
-                        },
-                        '-' | '7' | 'J' => {
-                            set.remove(&'|');
-                            set.remove(&'7');
-                            set.remove(&'J');
-                        },
-                        _ => ()
-                    }
-                }
-                if set.len() == 1 {
-                    if board[row][col] == '.' {
-                        board[row][col] = *set.iter().next().unwrap();
+                if board[row][col] == '.' {
+                    let set = legal_placements(&board, row, col);
+                    if set.len() == 1 {
+                        board[row][col] = set[0];
                         changed = true;
                     }
                 }
