@@ -1,4 +1,4 @@
-use std::{collections::{BTreeMap,BTreeSet}, fs};
+use std::{collections::{BTreeMap,BTreeSet}, fs, sync::atomic::AtomicUsize};
 
 fn main() {
     let data = fs::read_to_string("input.txt").unwrap();
@@ -6,11 +6,11 @@ fn main() {
     let board = fill_board(&board);
     let cost = cost_board(&board);
     println!("Filled:");
-    //println!("{}", print_board(&board));
+    println!("{}", print_board(&board));
     println!("Cost: {}", cost);
     let loop_filled = fill_loop_board(&board);
     println!("Loop Filled:");
-    //println!("{}", print_board(&loop_filled));
+    println!("{}", print_board(&loop_filled));
     let cost = cost_board(&loop_filled);
     println!("Cost: {}", cost);
 }
@@ -270,8 +270,23 @@ fn print_wires(board: &Vec<Vec<Point>>) -> String{
     output
 }
 
+static FEWEST_HOLES: AtomicUsize = AtomicUsize::new(usize::MAX);
+static ITERATIONS: AtomicUsize = AtomicUsize::new(0);
+#[inline(never)]
+fn print_fewest_holes(current: usize) {
+    println!("Fewest holes: {} (current: {}) after {}", FEWEST_HOLES.load(std::sync::atomic::Ordering::Relaxed), current, ITERATIONS.load(std::sync::atomic::Ordering::Relaxed));
+}
+
 fn recurse_wired_board(board: &mut Vec<Vec<char>>, point_board: &mut Vec<Vec<Point>>, mut holes: Vec<(usize, usize)>) -> Option<Vec<Vec<Point>>> {
     let next = holes.pop().unwrap();
+    if holes.len() < FEWEST_HOLES.load(std::sync::atomic::Ordering::Relaxed) {
+        FEWEST_HOLES.store(holes.len(), std::sync::atomic::Ordering::Relaxed);
+        print_fewest_holes(holes.len());
+    }
+    ITERATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if ITERATIONS.load(std::sync::atomic::Ordering::Relaxed) % 1000 == 0 {
+        print_fewest_holes(holes.len());
+    }
     let placements = legal_placements(board, next.0, next.1);
     // println!("\nNext hole: {:?} ({}) left", next, holes.len());
     // println!("Legal placements: {:?}", placements);
@@ -289,12 +304,13 @@ fn recurse_wired_board(board: &mut Vec<Vec<char>>, point_board: &mut Vec<Vec<Poi
                 !matches!(point_board[r][c].connection, '.' | '#')
             ).collect();
     
-        let next_wire = point_board.iter()
-            .flat_map(|row| 
-                row.iter().flat_map(|cell| 
-                    cell.wire.iter()
-                )
-            ).max().cloned().unwrap_or(0) + 1;
+        // let next_wire = point_board.iter()
+        //     .flat_map(|row| 
+        //         row.iter().flat_map(|cell| 
+        //             cell.wire.iter()
+        //         )
+        //     ).max().cloned().unwrap_or(0) + 1;
+        let next_wire = 100000 - holes.len();
 
         match neighbors.len() {
             0 => {
