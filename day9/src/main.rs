@@ -5,6 +5,13 @@ fn main() {
     let board = parse_board(&data);
     let board = fill_board(&board);
     let cost = cost_board(&board);
+    println!("Filled:");
+    //println!("{}", print_board(&board));
+    println!("Cost: {}", cost);
+    let loop_filled = fill_loop_board(&board);
+    println!("Loop Filled:");
+    //println!("{}", print_board(&loop_filled));
+    let cost = cost_board(&loop_filled);
     println!("Cost: {}", cost);
 }
 
@@ -152,7 +159,7 @@ fn fill_board(board: &Vec<Vec<char>>) -> Vec<Vec<char>> {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Point {
     connection: char,
-    wire: Vec<usize>,
+    wire: BTreeSet<usize>,
 }
 
 fn point_board_from(board: &Vec<Vec<char>>) -> Vec<Vec<Point>> {
@@ -162,7 +169,7 @@ fn point_board_from(board: &Vec<Vec<char>>) -> Vec<Vec<Point>> {
         for col in 0..board[row].len() {
             point_row.push(Point {
                 connection: board[row][col],
-                wire: Vec::new(),
+                wire: BTreeSet::new(),
             });
         }
         point_board.push(point_row);
@@ -181,17 +188,18 @@ fn color_board(point_board: &mut Vec<Vec<Point>>) {
            if point_board[row][col].wire.is_empty() {
                 let connections = connected_wires(point_board, (row, col));
                 if connections.is_empty() {
-                    point_board[row][col].wire.push(wire_id);
+                    point_board[row][col].wire.insert(wire_id);
                     wire_id += 1;
                 } else {
                     if connections.len() == 1 {
-                        point_board[row][col].wire.push(connections[0]);
+                        point_board[row][col].wire.insert(connections[0]);
                     } else {
-                        point_board[row][col].wire.push(connections[0]);
+                        point_board[row][col].wire.insert(connections[0]);
                         for row in point_board.iter_mut() {
                             for cell in row.iter_mut() {
-                                if !cell.wire.is_empty() && connections[1..].contains(&cell.wire[0]) {
-                                    cell.wire[0] = connections[0];
+                                if !cell.wire.is_empty() && connections[1..].iter().any(|c| cell.wire.contains(c)) {
+                                    cell.wire.remove(&connections[1]);
+                                    cell.wire.insert(connections[0]);
                                 }
                             }
                         }
@@ -202,8 +210,8 @@ fn color_board(point_board: &mut Vec<Vec<Point>>) {
     }
 }
 
-fn connected_wires(point_board: &mut Vec<Vec<Point>>, point: (usize, usize)) -> Vec<usize> {
-    let connections = match point_board[point.0][point.1].connection {
+fn neighbors(board: &Vec<Vec<Point>>, pos: (usize, usize)) -> Vec<(usize, usize)> {
+    let connections = match board[pos.0][pos.1].connection {
         '.' | '#' => Vec::new(),
         '|' => vec![(-1, 0), (1, 0)],
         '-' => vec![(0, -1), (0, 1)],
@@ -213,17 +221,26 @@ fn connected_wires(point_board: &mut Vec<Vec<Point>>, point: (usize, usize)) -> 
         'L' => vec![(-1, 0), (0, 1)],
         _ => Vec::new(),
     };
-    let mut connected = Vec::new();
+    let mut result = Vec::new();
     for (dr, dc) in connections {
-        let nr = point.0 as isize + dr;
-        let nc = point.1 as isize + dc;
+        let nr = pos.0 as isize + dr;
+        let nc = pos.1 as isize + dc;
         if nr >= 0 && nc >= 0 {
-            let neighbor = (nr as usize, nc as usize);
-            if neighbor.0 < point_board.len() && neighbor.1 < point_board[neighbor.0].len() {
-                for &wire in &point_board[neighbor.0][neighbor.1].wire {
-                    connected.push(wire);
-                }
+            let nr = nr as usize;
+            let nc = nc as usize;
+            if nr < board.len() && nc < board[nr].len() {
+                result.push((nr, nc));
             }
+        }
+    }
+    result
+}
+
+fn connected_wires(point_board: &mut Vec<Vec<Point>>, point: (usize, usize)) -> Vec<usize> {
+    let mut connected = Vec::new();
+    for neighbor in neighbors(point_board, point) {
+        for &wire in &point_board[neighbor.0][neighbor.1].wire {
+            connected.push(wire);
         }
     }
     connected
@@ -242,7 +259,7 @@ fn print_wires(board: &Vec<Vec<Point>>) -> String{
                 if cell.wire.len() > 1 {
                     output+= &format!("{:<width$}", "*", width = max_wire_len);
                 } else {
-                    output+= &format!("{:<width$}", cell.wire[0], width = max_wire_len);
+                    output+= &format!("{:<width$}", cell.wire.first().unwrap(), width = max_wire_len);
                 }
             }
         }
@@ -253,55 +270,120 @@ fn print_wires(board: &Vec<Vec<Point>>) -> String{
     output
 }
 
-// fn fill_loop_board_recursive(board: &mut Vec<Vec<char>>, start: Point, visited: &mut BTreeMap<Point, usize>, wires: usize) -> Option<Vec<Vec<char>>> {
-//     let (row, col) = start;
-//     let next_col = if col + 1 < board[row].len() { col + 1 } else { 0 };
-//     let next_row = if next_col == 0 { row + 1 } else { row };
+fn recurse_wired_board(board: &mut Vec<Vec<char>>, point_board: &mut Vec<Vec<Point>>, mut holes: Vec<(usize, usize)>) -> Option<Vec<Vec<Point>>> {
+    let next = holes.pop().unwrap();
+    let placements = legal_placements(board, next.0, next.1);
+    // println!("\nNext hole: {:?} ({}) left", next, holes.len());
+    // println!("Legal placements: {:?}", placements);
+    // println!("Current board state:\n{}", print_board(board));
+    // println!("Current point board state:\n{}", print_wires(point_board));
+    for placement in placements {
+        //println!("Trying placement: {}", placement);
+        let prev = point_board[next.0][next.1].clone();
+        point_board[next.0][next.1].connection = placement;
+        board[next.0][next.1] = placement;
 
-//     let (set, prev) = if board[row][col] == '.' {
-//         (legal_placements(&board, row, col), '.')
-//     } else {
-//         (vec![board[row][col]], board[row][col])
-//     };
+        let neighbors: Vec<(usize, usize)> = neighbors(point_board, next).iter()
+            .copied()
+            .filter(|&(r, c)| 
+                !matches!(point_board[r][c].connection, '.' | '#')
+            ).collect();
+    
+        let next_wire = point_board.iter()
+            .flat_map(|row| 
+                row.iter().flat_map(|cell| 
+                    cell.wire.iter()
+                )
+            ).max().cloned().unwrap_or(0) + 1;
 
-//     for placement in set {
-//         let connected = connected_wires(visited, &start);
-//         match connected.len() {
-//             0 => {
-//                 // No connected wires - create a new wire
-//                 visited.insert(start, wires);
-//                 board[row][col] = placement;
-//                 if let Some(result) = fill_loop_board_recursive(board, (next_row, next_col), visited, wires+1) {
-//                     return Some(result);
-//                 }
-//                 board[row][col] = prev;
-//                 visited.remove(&start);
-//             }
-//             1 => {
-//                 // One connected wire - extend it
-//                 visited.insert(start, connected[0]);
-//                 board[row][col] = placement;
-//                 if let Some(result) = fill_loop_board_recursive(board, (next_row, next_col), visited, wires) {
-//                     return Some(result);
-//                 }
-//                 board[row][col] = '.';
-//                 visited.remove(&start);
-//             }
-//             2 => {
-//                 // Two connected wires - merge them
-
-//             }
-//             _ => panic!("unexpected number of connections at {:?}: {:?}", start, connected),
-//         }
+        match neighbors.len() {
+            0 => {
+                // No neighbors, create a new wire
+                //println!("No neighbors, creating a new wire: {}", next_wire);
+                point_board[next.0][next.1].wire.insert(next_wire);
+            },
+            1 => {
+                //println!("One neighbor, continuing with its wire set");
+                // One neighbor with a connection, continue with placement using the neighbor's wire set
+                point_board[next.0][next.1].wire = point_board[neighbors[0].0][neighbors[0].1].wire.clone();
+            },
+            2 => {
+                //println!("Two neighbors, attempting to join their wire sets");
+                // More than one neighbor with a connection, joining two sets. 
+                // this is allowed if the sets are disjoint, or if this is the final hole.
+                if point_board[neighbors[0].0][neighbors[0].1].wire.is_disjoint(&point_board[neighbors[1].0][neighbors[1].1].wire) || holes.is_empty(){
+                    //println!("Neighbors have disjoint wire sets, creating new wire: {}", next_wire);
+                    let mut union = point_board[neighbors[0].0][neighbors[0].1].wire.clone();
+                    union.extend(&point_board[neighbors[1].0][neighbors[1].1].wire);
+                    
+                    for row in point_board.iter_mut() {
+                        for cell in row.iter_mut() {
+                            if !cell.wire.is_disjoint(&union) {
+                                cell.wire.insert(next_wire);
+                            }
+                        }
+                    }
+                    point_board[next.0][next.1].wire.insert(next_wire);
+                    if holes.is_empty() {
+                        //println!("Final hole makes a ring.");
+                        return Some(point_board.clone());
+                    }
+                } else {
+                    //println!("Neighbors have overlapping wire sets and there are multiple holes left. Skipping placement");
+                    board[next.0][next.1] = '.';
+                    point_board[next.0][next.1] = prev;
+                    continue;
+                } 
+            }
+            _ => {
+                panic!("too many neighbors");
+            }
+        }
         
-//     }
-//     None
-// }
+        //println!("Recursing with next hole: {:?}", holes.last());
+        if let Some(result) = recurse_wired_board(board, point_board, holes.clone()) {
+            return Some(result);
+        }
+       
+        board[next.0][next.1] = '.';
+        point_board[next.0][next.1] = prev;
+
+        for row in point_board.iter_mut() {
+            for cell in row.iter_mut() {
+                cell.wire.remove(&next_wire);
+            }
+        }
+
+        //println!("Going to next placement {:?} ({} holes left)", next, holes.len());
+        //println!("Current board state:\n{}", print_board(board));
+    }
+
+    //println!("Backtracking from hole: {:?}", next);
+    holes.push(next);
+    None
+}
+
 
 fn fill_loop_board(board: &Vec<Vec<char>>) -> Vec<Vec<char>> {
-    // let mut board = board.clone();
-    // fill_loop_board_recursive(&mut board, (0, 0), &mut BTreeMap::new(), 0).unwrap()
-    todo!()
+    let mut board = board.clone();
+    let mut point_board = point_board_from(&board);
+
+    let mut holes = Vec::new(); 
+    for row in 0..board.len() {
+        for col in 0..board[row].len() {
+            if board[row][col] == '.' {
+                holes.push((row, col));
+            }
+        }
+    }
+    holes.reverse();
+    let filled_point_board = recurse_wired_board(&mut board, &mut point_board, holes).unwrap();
+    filled_point_board.iter()
+        .map(|row| 
+            row.iter().map(|cell| 
+                cell.connection.clone()
+            ).collect::<Vec<_>>()
+        ).collect::<Vec<_>>()
 }
 
 fn cost_board(board: &Vec<Vec<char>>) -> usize {
@@ -501,29 +583,26 @@ L-J";
         assert_eq!(print_wires(&point_board), WIRED2);
     }
     
+    #[test] 
+    fn test_fill_loop_board() {
+        let board = parse_board(FILLED1);
+        let loop_filled = fill_loop_board(&board);
+        println!("Loop Filled:");
+        println!("{}", print_board(&loop_filled));
+        let expected = parse_board(LOOP_FILLED1);
+        println!("Expected:");
+        println!("{}", print_board(&expected));
+        assert_eq!(loop_filled, expected);
 
-    // #[test]
-    // fn test_loop_fill_board() {
-    //     let board = parse_board(EXAMPLE1);
-    //     let board = fill_board(&board);
-    //     println!("Filled:");
-    //     print_board(&board);
-    //     let loop_filled = fill_loop_board(&board);
-    //     print_board(&loop_filled);
-    //     let expected = parse_board(LOOP_FILLED1);
-    //     println!("Expected:");
-    //     print_board(&expected);
-    //     assert_eq!(loop_filled, expected);
 
-    //     let board = parse_board(EXAMPLE2);
-    //     let board = fill_board(&board);
-    //     println!("Filled2:");
-    //     print_board(&board);
-    //     let loop_filled2 = fill_loop_board(&board);
-    //     print_board(&loop_filled2);
-    //     let expected2 = parse_board(LOOP_FILLED2);
-    //     println!("Expected2:");
-    //     print_board(&expected2);
-    //     assert_eq!(loop_filled2, expected2);
-    // }
+        let board = parse_board(FILLED2);
+        let loop_filled = fill_loop_board(&board);
+        println!("Loop Filled:");
+        println!("{}", print_board(&loop_filled));
+        let expected = parse_board(LOOP_FILLED2);
+        println!("Expected:");
+        println!("{}", print_board(&expected));
+        assert_eq!(loop_filled, expected);
+
+    }
 }
