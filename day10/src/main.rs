@@ -13,6 +13,7 @@ fn main() {
     for (i, map) in parsed.iter().enumerate() {
         println!("Processing map {}", i);
         let result = all_robots_shortest_paths(map);
+        println!("Result for map {}: {:?}", i, result);
         results.push(result);
     }
     println!("Part 2 Results: {:?}", results.iter().product::<usize>());
