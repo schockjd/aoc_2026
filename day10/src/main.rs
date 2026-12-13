@@ -1,4 +1,4 @@
-use std::{collections::{HashMap, HashSet}, fs};
+use std::{collections::{BTreeMap, HashMap, HashSet}, fs};
 
 fn main() {
     let data = fs::read_to_string("input.txt").unwrap();
@@ -10,7 +10,8 @@ fn main() {
     }
     println!("Part 1 Results: {:?}", results.iter().product::<usize>());
     let mut results = Vec::new();
-        for map in &parsed {
+    for (i, map) in parsed.iter().enumerate() {
+        println!("Processing map {}", i);
         let result = all_robots_shortest_paths(map);
         results.push(result);
     }
@@ -168,38 +169,40 @@ fn all_robots_shortest_paths(map: &[Vec<char>]) -> usize {
     //println!("Robots: {:?}", robots);
 
     let mut dist = HashMap::<Vec<(usize, usize)>, usize>::new();
-    let mut connections: HashMap<Vec<(usize, usize)>, HashSet<Vec<(usize, usize)>>> = HashMap::new();
-    let mut unvisited = HashMap::<Vec<(usize, usize)>, usize>::new();
+    let mut unvisited = BTreeMap::<usize, HashSet<Vec<(usize, usize)>>>::new();
 
     dist.insert(robots.iter().cloned().collect::<Vec<(usize, usize)>>(), 0);
-    unvisited.insert(robots.iter().cloned().collect::<Vec<(usize, usize)>>(), 0);
+    unvisited.insert(0, vec![robots.iter().cloned().collect::<Vec<(usize, usize)>>()].into_iter().collect());
 
 
     //while !unvisited.is_empty() {
     for _iteration in 0.. {
-        let current = unvisited.iter().min_by_key(|&(_, &d)| d).unwrap().0.clone();
+        let current = unvisited.first_key_value().unwrap().1.iter().next().unwrap().clone();
         //println!("\nCurrent node: {:?}, iteration: {}", current, iteration);
         //println!("Current node positions: {:?}", current.iter().map(|&(row, col)| map[row][col]).collect::<Vec<_>>());
         //print_map_with_robots(map, &current.iter().cloned().collect::<Vec<_>>(), &unvisited);
         if current.iter().all(|&(row, col)| map[row][col] == 'S') {
             return *dist.get(&current).unwrap_or(&0);
         }
+
         for n in all_neighbors(&map, &current) {
             if !dist.contains_key(&n) {
-                unvisited.insert(n.clone(), dist.get(&current).unwrap_or(&0) + 1);
+                unvisited.entry(dist.get(&current).unwrap_or(&0) + 1).or_default().insert(n.clone());
             }
-            connections.entry(current.clone()).or_default().insert(n.clone());
-            //connections.entry(n.clone()).or_default().insert(current.clone());
-        }
-        //println!("Connections for current node: {:?}", connections[&current]);
 
-        for neighbor in &connections[&current] {
             let alt = dist.get(&current).unwrap_or(&0) + 1;
-            if alt < *dist.get(neighbor).unwrap_or(&usize::MAX) {
-                dist.insert(neighbor.clone(), alt);
+            if alt < *dist.get(&n).unwrap_or(&usize::MAX) {
+                dist.insert(n.clone(), alt);
             }
         }
-        unvisited.remove(&current);
+
+        let current_dist = *dist.get(&current).unwrap_or(&0);
+        if let Some(set) = unvisited.get_mut(&current_dist) {
+            set.remove(&current);
+            if set.is_empty() {
+                unvisited.remove(&current_dist);
+            }
+        }
         //println!("Distances: {:?}", dist);
         //println!("Unvisited after removal: {:?}", unvisited);
     }
