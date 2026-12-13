@@ -4,11 +4,17 @@ fn main() {
     let data = fs::read_to_string("input.txt").unwrap();
     let parsed = parse_input(&data);
     let mut results = Vec::new();
-    for map in parsed {
-        let result = find_all_robot_paths(&map);
+    for map in &parsed {
+        let result = find_all_robot_paths(map);
         results.push(result);
     }
-    println!("Results: {:?}", results.iter().product::<usize>());
+    println!("Part 1 Results: {:?}", results.iter().product::<usize>());
+    let mut results = Vec::new();
+        for map in &parsed {
+        let result = all_robots_shortest_paths(map);
+        results.push(result);
+    }
+    println!("Part 2 Results: {:?}", results.iter().product::<usize>());
 }
 
 fn parse_input(input: &str) -> Vec<Vec<Vec<char>>> {
@@ -28,6 +34,26 @@ fn print_map(map: &[Vec<char>]) {
     for row in map {
         for &cell in row {
             print!("{}", cell);
+        }
+        println!();
+    }
+}
+
+#[allow(dead_code)]
+fn print_map_with_robots(map: &[Vec<char>], robots: &[(usize, usize)], _unvisited: &HashMap::<Vec<(usize, usize)>, usize>) {
+    for row in 0..map.len() {
+        for col in 0..map[0].len() {
+            if robots.contains(&(row, col)) {
+                print!("@");
+            // } else if unvisited.keys().any(|k| k.contains(&(row, col))) {
+            //     print!("?");
+            } else {
+                if map[row][col] == '@' {
+                    print!(".");
+                } else {
+                    print!("{}", map[row][col]);
+                }
+            }
         }
         println!();
     }
@@ -56,7 +82,7 @@ fn robot_shortest_path(map: &[Vec<char>], start: (usize, usize)) -> usize {
     // println!("Starting shortest path calculation from {:?}", start);
     // print_map(map);
 
-    // Implement the shortest path algorithm for the robot here
+    // Implement the shortest path algorithm for a single robot here.
     let mut dist = HashMap::<(usize, usize), usize>::new();
     let mut connections: HashMap<(usize, usize), HashSet<(usize, usize)>> = HashMap::new();
     let mut unvisited = HashMap::<(usize, usize), usize>::new();
@@ -108,6 +134,79 @@ fn find_all_robot_paths(map: &[Vec<char>]) -> usize {
     robots.iter().map(|&start| robot_shortest_path(map, start)).sum()
 }
 
+fn all_neighbors(map: &[Vec<char>], pos: &Vec<(usize, usize)>) -> Vec<Vec<(usize, usize)>> {
+    let mut result = Vec::new();
+
+    for (dr, dc) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+        let mut new_pos = Vec::new();
+        for (row, col) in pos {
+            let new_row = (*row as isize + dr) as usize;
+            let new_col = (*col as isize + dc) as usize;
+            if matches!(map[new_row][new_col], '.' | 'S' | '@') {
+                new_pos.push((new_row, new_col));
+            } else {
+                new_pos.push((*row, *col));
+            }
+        }
+        if new_pos != *pos {
+            result.push(new_pos.clone());
+        }
+    }
+    result
+}
+
+fn all_robots_shortest_paths(map: &[Vec<char>]) -> usize {
+    let mut robots = Vec::new();
+    for row in 0..map.len() {
+        for col in 0..map[0].len() {
+            if map[row][col] == '@' {
+                robots.push((row, col));
+            }
+        }
+    }
+
+    //println!("Robots: {:?}", robots);
+
+    let mut dist = HashMap::<Vec<(usize, usize)>, usize>::new();
+    let mut connections: HashMap<Vec<(usize, usize)>, HashSet<Vec<(usize, usize)>>> = HashMap::new();
+    let mut unvisited = HashMap::<Vec<(usize, usize)>, usize>::new();
+
+    dist.insert(robots.iter().cloned().collect::<Vec<(usize, usize)>>(), 0);
+    unvisited.insert(robots.iter().cloned().collect::<Vec<(usize, usize)>>(), 0);
+
+
+    //while !unvisited.is_empty() {
+    for _iteration in 0.. {
+        let current = unvisited.iter().min_by_key(|&(_, &d)| d).unwrap().0.clone();
+        //println!("\nCurrent node: {:?}, iteration: {}", current, iteration);
+        //println!("Current node positions: {:?}", current.iter().map(|&(row, col)| map[row][col]).collect::<Vec<_>>());
+        //print_map_with_robots(map, &current.iter().cloned().collect::<Vec<_>>(), &unvisited);
+        if current.iter().all(|&(row, col)| map[row][col] == 'S') {
+            return *dist.get(&current).unwrap_or(&0);
+        }
+        for n in all_neighbors(&map, &current) {
+            if !dist.contains_key(&n) {
+                unvisited.insert(n.clone(), dist.get(&current).unwrap_or(&0) + 1);
+            }
+            connections.entry(current.clone()).or_default().insert(n.clone());
+            //connections.entry(n.clone()).or_default().insert(current.clone());
+        }
+        //println!("Connections for current node: {:?}", connections[&current]);
+
+        for neighbor in &connections[&current] {
+            let alt = dist.get(&current).unwrap_or(&0) + 1;
+            if alt < *dist.get(neighbor).unwrap_or(&usize::MAX) {
+                dist.insert(neighbor.clone(), alt);
+            }
+        }
+        unvisited.remove(&current);
+        //println!("Distances: {:?}", dist);
+        //println!("Unvisited after removal: {:?}", unvisited);
+    }
+    panic!("didn't find an endpoint.");
+
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,14 +250,6 @@ mod tests {
     #[test]
     fn test_find_robot_paths() {
         let parsed = parse_input(EXAMPLE);
-        let map = &parsed[0];
-        let result = find_all_robot_paths(map);
-        assert_eq!(result, 28);
-    }
-
-    #[test]
-    fn test_find_all_robot_paths() {
-        let parsed = parse_input(EXAMPLE);
         let mut results = Vec::new();
         for map in parsed {
             let result = find_all_robot_paths(&map);
@@ -166,4 +257,17 @@ mod tests {
         }
         assert_eq!(results.iter().product::<usize>(), 48384); // Replace 1 with the expected product of shortest paths
     }
+
+    #[test]
+    fn test_find_all_robot_paths() {
+        let parsed = parse_input(EXAMPLE);
+        let mut results = Vec::new();
+        for map in parsed {
+            let result = all_robots_shortest_paths(&map);
+            println!("Result for map: {}", result);
+            results.push(result);
+        }
+        assert_eq!(results.iter().product::<usize>(), 11424);
+    }
+
 }
