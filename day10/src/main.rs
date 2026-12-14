@@ -1,9 +1,10 @@
-use std::{collections::HashMap, fs};
+use std::{collections::{BTreeSet, HashMap}, fs};
 
 fn main() {
     let data = fs::read_to_string("input.txt").unwrap();
     let parsed = parse_input(&data);
     let mut map_costs = Vec::new();
+    println!("Part 1:");
     for map in &parsed {
         let costs = calculate_map_costs(map);
         //print_map_with_costs(map, &costs);
@@ -13,6 +14,18 @@ fn main() {
         println!("Map cost: {}", map_cost);
     }
     println!("Total map costs: {}", map_costs.iter().product::<usize>());
+
+    println!("\nPart 2:");
+    let mut map_costs = Vec::new();
+    for map in &parsed {
+        let costs = calculate_map_costs(map);
+        let map_cost = broadcast_cost(map, &find_robots(map), &find_sheds(map), &costs);
+        //print_map_with_costs(map, &costs);
+        map_costs.push(map_cost);
+        println!("Map cost: {}", map_cost);
+    }
+    println!("Total map costs: {}", map_costs.iter().product::<usize>());
+
 }
 
 fn parse_input(input: &str) -> Vec<Vec<Vec<char>>> {
@@ -30,13 +43,10 @@ fn parse_input(input: &str) -> Vec<Vec<Vec<char>>> {
 fn calculate_map_costs(map: &[Vec<char>]) -> Vec<Vec<usize>> {
     let mut costs = vec![vec![usize::MAX; map[0].len()]; map.len()];
 
-    for row in 0..map.len() {
-        for col in 0..map[0].len() {
-            if map[row][col] == 'S' {
-                shed_cost(map, &mut costs, (row, col));
-            }
-        }
+    for shed in find_sheds(map) {
+        shed_cost(map, &mut costs, shed);
     }
+
     costs
 }
 
@@ -79,6 +89,18 @@ fn neighbors(map: &[Vec<char>], pos: &(usize, usize)) -> Vec<(usize, usize)> {
     result
 }
 
+fn find_sheds(map: &[Vec<char>]) -> Vec<(usize, usize)> {
+    let mut sheds = Vec::new();
+    for row in 0..map.len() {
+        for col in 0..map[0].len() {
+            if map[row][col] == 'S' {
+                sheds.push((row, col));
+            }
+        }
+    }
+    sheds
+}
+
 fn find_robots(map: &[Vec<char>]) -> Vec<(usize, usize)> {
     let mut robots = Vec::new();
     for row in 0..map.len() {
@@ -105,129 +127,107 @@ fn print_map_with_costs(map: &[Vec<char>], costs: &[Vec<usize>]) {
     }
 }
 
-// use std::{collections::{BTreeMap, HashMap, HashSet}, fs};
+// -- pt 2
+#[derive(Debug, Clone, Eq, Hash)]
+struct UnvisitedNode {
+    positions: Vec<(usize, usize)>,
+    heuristic_cost: usize,
+}
 
-// fn main() {
-//     let data = fs::read_to_string("input.txt").unwrap();
-//     let parsed = parse_input(&data);
-//     let mut results = Vec::new();
-//     for map in &parsed {
-//         let result = find_all_robot_paths(map);
-//         results.push(result);
-//     }
-//     println!("Part 1 Results: {:?}", results.iter().product::<usize>());
-//     let mut results = Vec::new();
-//     for (i, map) in parsed.iter().enumerate() {
-//         println!("Processing map {}", i);
-//         let result = all_robots_shortest_paths(map);
-//         println!("Result for map {}: {:?}", i, result);
-//         results.push(result);
-//     }
-//     println!("Part 2 Results: {:?}", results.iter().product::<usize>());
-// }
+impl PartialEq for UnvisitedNode {
+    fn eq(&self, other: &Self) -> bool {
+        self.positions == other.positions && self.heuristic_cost == other.heuristic_cost
+    }
+}
+impl Ord for UnvisitedNode {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        let result = self.heuristic_cost.cmp(&other.heuristic_cost);
+        if result == std::cmp::Ordering::Equal {
+            self.positions.cmp(&other.positions)
+        } else {
+            result
+        }
+    }
+}
 
-// fn parse_input(input: &str) -> Vec<Vec<Vec<char>>> {
-//     input
-//         .split("\n\n")
-//         .map(|section| {
-//             section
-//                 .lines()
-//                 .map(|line| line.chars().collect())
-//                 .collect()
-//         })
-//         .collect()
-// }
+impl PartialOrd for UnvisitedNode {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
 
-// #[allow(dead_code)]
-// fn print_map(map: &[Vec<char>]) {
-//     for row in map {
-//         for &cell in row {
-//             print!("{}", cell);
-//         }
-//         println!();
-//     }
-// }
+fn broadcast_cost(map: &[Vec<char>], robots: &[(usize, usize)], sheds: &[(usize, usize)], costs: &[Vec<usize>]) -> usize{
+    let mut dist = HashMap::<Vec<(usize, usize)>, usize>::new();
+    let mut unvisited = BTreeSet::<UnvisitedNode>::new();
+    let mut unvisited_nodes = HashMap::<Vec<(usize, usize)>, UnvisitedNode>::new();
 
-// #[allow(dead_code)]
-// fn print_map_with_robots(map: &[Vec<char>], robots: &[(usize, usize)], _unvisited: &HashMap::<Vec<(usize, usize)>, usize>) {
-//     for row in 0..map.len() {
-//         for col in 0..map[0].len() {
-//             if robots.contains(&(row, col)) {
-//                 print!("@");
-//             // } else if unvisited.keys().any(|k| k.contains(&(row, col))) {
-//             //     print!("?");
-//             } else {
-//                 if map[row][col] == '@' {
-//                     print!(".");
-//                 } else {
-//                     print!("{}", map[row][col]);
-//                 }
-//             }
-//         }
-//         println!();
-//     }
-// }
+    let start = UnvisitedNode {
+        positions: robots.to_vec(),
+        heuristic_cost: 0,
+    };
 
-// fn neighbors(map: &[Vec<char>], pos: &(usize, usize)) -> Vec<(usize, usize)> {
-//     let mut result = Vec::new();
-//     let (row, col) = *pos;
-//     if col > 0 && matches!(map[row][col - 1], '.' | 'S') {
-//         result.push((row, col - 1));
-//     }
-//     if col + 1 < map[0].len() && matches!(map[row][col + 1], '.' | 'S') {
-//         result.push((row, col + 1));
-//     }
-//     if row > 0 && matches!(map[row - 1][col], '.' | 'S') {
-//         result.push((row - 1, col));
-//     }
-//     if row + 1 < map.len() && matches!(map[row + 1][col], '.' | 'S') {
-//         result.push((row + 1, col));
-//     }
-//     result
-// }
+    unvisited.insert(start);
+    dist.insert(robots.to_vec(), 0);
+    //println!("Sheds: {:?}", sheds);
+    while !unvisited.is_empty() {
+    //for _ in 0..3 {
+        let current = unvisited.pop_first().unwrap();
+        //println!("\nCurrent: {:?}", current);
+        let current_dist = *dist.get(&current.positions).unwrap();
 
-// fn robot_shortest_path(map: &[Vec<char>], start: (usize, usize)) -> usize {
+        if current.positions.iter().all(|pos| sheds.contains(pos)) {
+            return current_dist;
+        }
 
-//     // println!("Starting shortest path calculation from {:?}", start);
-//     // print_map(map);
+        let next_dist = current_dist + 1;
 
-//     // Implement the shortest path algorithm for a single robot here.
-//     let mut dist = HashMap::<(usize, usize), usize>::new();
-//     let mut connections: HashMap<(usize, usize), HashSet<(usize, usize)>> = HashMap::new();
-//     let mut unvisited = HashMap::<(usize, usize), usize>::new();
-//     let mut prev = HashMap::<(usize, usize), (usize, usize)>::new();
-    
-//     unvisited.insert(start, 0);
+        for neighbor in all_neighbors(map, &current.positions) {
+            let neighbor_dist = *dist.get(&neighbor).unwrap_or(&usize::MAX);
+            //println!("  Neighbor: {:?} ({})", neighbor, neighbor_dist);
+            let neighbor_cost = neighbor.iter().map(|&(row, col)| costs[row][col]).max().unwrap();
+            let neighbor_node = UnvisitedNode {
+                positions: neighbor.clone(),
+                heuristic_cost: next_dist + neighbor_cost,
+            };
+            if neighbor_dist == usize::MAX {
+                unvisited.insert(neighbor_node.clone());
+                unvisited_nodes.insert(neighbor.clone(), neighbor_node.clone());
+            }
 
-//     while !unvisited.is_empty() {
-//         let current = *unvisited.iter().min_by_key(|&(_, &d)| d).unwrap().0;
-//         //println!("\nCurrent node: {:?} is '{}'", current, map[current.0][current.1]);
-//         if map[current.0][current.1] == 'S' {
-//             return *dist.get(&current).unwrap_or(&0);
-//         }
-//         for n in neighbors(&map, &current) {
-//             if !dist.contains_key(&n) {
-//                 unvisited.insert(n, dist.get(&current).unwrap_or(&0) + 1);
-//             }
-//             connections.entry(current).or_default().insert(n);
-//             connections.entry(n).or_default().insert(current);
-//         }
-//         //println!("Connections for current node: {:?}", connections[&current]);
-//         //println!("Unvisited nodes: {:?}", unvisited);
+            if next_dist < neighbor_dist {
+                //println!("    Dist: {}->{}", neighbor_dist, next_dist);
+                dist.insert(neighbor.clone(), next_dist);
+                //println!("    Unvisited: {:?}", unvisited);
+                unvisited.remove(unvisited_nodes.get(&neighbor).unwrap());
+                unvisited.insert(neighbor_node.clone());
+                unvisited_nodes.insert(neighbor.clone(), neighbor_node);
+                //println!("    Unvisited: {:?}", unvisited);
+            }
+        }
+    }
+    panic!("no path");
+}
 
-//         for neighbor in &connections[&current] {
-//             let alt = dist.get(&current).unwrap_or(&0) + 1;
-//             if alt < *dist.get(neighbor).unwrap_or(&usize::MAX) {
-//                 dist.insert(*neighbor, alt);
-//                 prev.insert(*neighbor, current);
-//             }
-//         }
-//         unvisited.remove(&current);
-//         //println!("Distances: {:?}", dist);
-//         //println!("Unvisited after removal: {:?}", unvisited);
-//     }
-//     panic!("didn't find an endpoint.");
-// }
+fn all_neighbors(map: &[Vec<char>], pos: &Vec<(usize, usize)>) -> Vec<Vec<(usize, usize)>> {
+    let mut result = Vec::new();
+
+    for (dr, dc) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+        let mut new_pos = Vec::new();
+        for (row, col) in pos {
+            let new_row = (*row as isize + dr) as usize;
+            let new_col = (*col as isize + dc) as usize;
+            if matches!(map[new_row][new_col], '.' | 'S' | '@') {
+                new_pos.push((new_row, new_col));
+            } else {
+                new_pos.push((*row, *col));
+            }
+        }
+        if new_pos != *pos {
+            result.push(new_pos.clone());
+        }
+    }
+    result
+}
 
 // fn find_all_robot_paths(map: &[Vec<char>]) -> usize {
 
