@@ -1,21 +1,51 @@
+use std::collections::HashSet;
+
 fn main() {
     let data = include_str!("input.txt");
     let instructions = parse_instructions(data);
     //print_instructions(&instructions);
-    let mut machine = Machine::new(2026);
+    let mut acc = 2026;
     for instruction in &instructions {
-        machine.execute(instruction);
+        acc = execute(acc, instruction);
     }
-    println!("Final accumulator value: {}", machine.acc);
+    println!("Final accumulator value: {}", acc);
+
+    let mut instructions = instructions.clone();
+    instructions.reverse();
+    let mut acc = HashSet::new();
+    acc.insert(2026);
+    for (idx, instruction) in instructions.iter().enumerate() {
+        let mut next_acc = HashSet::new();
+        for &a in &acc {
+            let backward_results = execute_backwards(a, &instruction);
+            //for &b in &backward_results {
+            //    assert_eq!(execute(b, &instruction), a);
+            //}
+            next_acc.extend(backward_results);
+        }
+        acc = next_acc;
+        println!("After processing instruction {}/{}: acc = {}", idx+1, instructions.len(), acc.len());
+    }
+    println!("Backwards results: ({})", acc.len());
+
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Conditional {
     LessThan(isize),
     GreaterThan(isize),
 }
 
-#[derive(Debug)]
+impl Conditional {
+    fn is_satisfied(&self, acc: isize) -> bool {
+        match self {
+            Conditional::LessThan(threshold) => acc < *threshold,
+            Conditional::GreaterThan(threshold) => acc > *threshold,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 enum Instruction {
     Add(isize, Option<Conditional>),
     Sub(isize, Option<Conditional>),
@@ -72,54 +102,52 @@ fn print_instructions(instructions: &[Instruction]) {
     }
 }
 
-struct Machine {
-    acc: isize,
-}
 
-impl Machine {
-    fn new(acc: isize) -> Self {
-        Machine { acc }
-    }
-
-    fn execute(&mut self, instruction: &Instruction) {
-        //println!("executing instruction - acc {}, instruction {:?}", self.acc, instruction);
-        match instruction {
-            Instruction::Add(value, cond) => {
-                if let Some(c) = cond {
-                    match c {
-                        Conditional::LessThan(threshold) => {
-                            if self.acc < *threshold {
-                                self.acc += *value;
-                            }
-                        }
-                        Conditional::GreaterThan(threshold) => {
-                            if self.acc > *threshold {
-                                self.acc += *value;
-                            }
-                        }
-                    }
+fn execute(acc: isize, instruction: &Instruction) -> isize{
+    //println!("executing instruction - acc {}, instruction {:?}", acc, instruction);
+    match instruction {
+        Instruction::Add(value, cond) => {
+            if let Some(c) = cond {
+                if c.is_satisfied(acc) {
+                    acc + *value
                 } else {
-                    self.acc += *value;
+                    acc
                 }
+            } else {
+                acc + *value
             }
-            Instruction::Sub(value, cond) => {
-                if let Some(c) = cond {
-                    match c {
-                        Conditional::LessThan(threshold) => {
-                            if self.acc < *threshold {
-                                self.acc  = *value - self.acc;
-                            }
-                        }
-                        Conditional::GreaterThan(threshold) => {
-                            if self.acc > *threshold {
-                                self.acc = *value - self.acc;
-                            }
-                        }
-                    }
+        }
+        Instruction::Sub(value, cond) => {
+            if let Some(c) = cond {
+                if c.is_satisfied(acc) {
+                    *value - acc
                 } else {
-                    self.acc = *value - self.acc;
+                    acc
                 }
+            } else {
+                *value - acc
             }
         }
     }
+}
+
+fn execute_backwards(acc: isize, instruction: &Instruction) -> Vec<isize> {
+    //println!("executing instruction - acc {}, instruction {:?}", acc, instruction);
+    let mut results = Vec::new();
+    if execute(acc, &instruction) == acc {
+        results.push(acc);
+    }
+    let new_value = match instruction {
+        Instruction::Add(value, _) => {
+            acc - *value
+        }
+        Instruction::Sub(value, _) => {
+            *value - acc
+        }
+    };
+    if execute(new_value, &instruction) == acc {
+        results.push(new_value);
+    }
+    //println!("results after executing backwards: {:?}", results);
+    results
 }
