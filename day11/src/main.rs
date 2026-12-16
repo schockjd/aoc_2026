@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use core::range::RangeInclusive;
 
 fn main() {
     let data = include_str!("input.txt");
@@ -12,21 +12,20 @@ fn main() {
 
     let mut instructions = instructions.clone();
     instructions.reverse();
-    let mut acc = HashSet::new();
-    acc.insert(2026);
+
+    let mut acc = vec![RangeInclusive::from(2026..=2026)];
+
     for (idx, instruction) in instructions.iter().enumerate() {
-        let mut next_acc = HashSet::new();
-        for &a in &acc {
-            let backward_results = execute_backwards(a, &instruction);
-            //for &b in &backward_results {
-            //    assert_eq!(execute(b, &instruction), a);
-            //}
-            next_acc.extend(backward_results);
+        println!("Processing instruction {}/{}: {:?}", idx+1, instructions.len(), instruction);
+        let mut next_acc = Vec::new();
+        for range in &acc {
+            next_acc.extend(execute_backwards(range.clone(), instruction));
         }
-        acc = next_acc;
-        println!("After processing instruction {}/{}: acc = {}", idx+1, instructions.len(), acc.len());
+
+        acc = merge_ranges(next_acc);
+        println!("After processing instruction {}/{}: acc = {:?}", idx+1, instructions.len(), acc);
     }
-    println!("Backwards results: ({})", acc.len());
+    println!("Backwards results: ({:?})", acc);
 
 }
 
@@ -103,7 +102,7 @@ fn print_instructions(instructions: &[Instruction]) {
 }
 
 
-fn execute(acc: isize, instruction: &Instruction) -> isize{
+fn execute(acc: isize, instruction: &Instruction) -> isize {
     //println!("executing instruction - acc {}, instruction {:?}", acc, instruction);
     match instruction {
         Instruction::Add(value, cond) => {
@@ -131,22 +130,74 @@ fn execute(acc: isize, instruction: &Instruction) -> isize{
     }
 }
 
-fn execute_backwards(acc: isize, instruction: &Instruction) -> Vec<isize> {
+fn merge_ranges(ranges: Vec<RangeInclusive<isize>>) -> Vec<RangeInclusive<isize>> {
+    let mut ranges = ranges.clone();
+    ranges.sort_unstable_by(|a, b| a.start.cmp(&b.start).then_with(|| a.last.cmp(&b.last)));
+    let mut merged: Vec<RangeInclusive<isize>> = Vec::new();
+    for range in ranges {
+        if let Some(prev) = merged.last_mut() {
+            if prev.last >= range.start - 1 {
+                *prev = RangeInclusive::from(prev.start..=prev.last.max(range.last));
+                continue;
+            }
+        }
+        merged.push(range);
+    }
+    merged
+}
+
+fn execute_backwards(acc: RangeInclusive<isize>, instruction: &Instruction) -> Vec<RangeInclusive<isize>> {
     //println!("executing instruction - acc {}, instruction {:?}", acc, instruction);
     let mut results = Vec::new();
-    if execute(acc, &instruction) == acc {
-        results.push(acc);
-    }
-    let new_value = match instruction {
-        Instruction::Add(value, _) => {
-            acc - *value
+    let (new_range, conditional) = match instruction {
+        Instruction::Add(value, cond) => {
+            let new_range_start = acc.start - *value;
+            let new_range_end = acc.last - *value;
+            (RangeInclusive::from(new_range_start..=new_range_end), cond)
         }
-        Instruction::Sub(value, _) => {
-            *value - acc
+        Instruction::Sub(value, cond) => {
+            let new_range_end = *value - acc.start;
+            let new_range_start = *value - acc.last;
+            (RangeInclusive::from(new_range_start..=new_range_end), cond)
         }
     };
-    if execute(new_value, &instruction) == acc {
-        results.push(new_value);
+    println!("new_range: {:?}, conditional: {:?}", new_range, conditional);
+    match conditional {
+        Some(Conditional::LessThan(cond_value)) => {
+            if new_range.last < *cond_value {
+                println!("new_range is entirely less than conditional value: {:?}", cond_value);
+                results.push(new_range.clone());
+            } else if new_range.start < *cond_value {
+                println!("new_range overlaps conditional value: {:?}", cond_value);
+                results.push(RangeInclusive::from(new_range.start..=*cond_value - 1));
+            }
+            if acc.start >= *cond_value {
+                results.push(acc);
+            } else if acc.last > *cond_value {
+                results.push(RangeInclusive::from(*cond_value + 1..=acc.last));
+            }
+        }
+        Some(Conditional::GreaterThan(cond_value)) => {
+            if new_range.start > *cond_value {
+                results.push(new_range.clone());
+            } else if new_range.last > *cond_value {
+              results.push(RangeInclusive::from(*cond_value + 1..=new_range.last));
+            }
+            println!("acc: {:?}, cond_value: {:?}", acc, cond_value);
+            if acc.last <= *cond_value {
+                results.push(acc);
+            } else if acc.start < *cond_value {
+                results.push(RangeInclusive::from(acc.start..=*cond_value));
+            }
+        }
+        None => {
+            results.push(new_range.clone());
+        }
+    }
+    for r in &results {
+        println!("checking result range: {:?}", r);
+        assert!(acc.contains(&execute(r.start, instruction)));
+        assert!(acc.contains(&execute(r.last, instruction)));
     }
     //println!("results after executing backwards: {:?}", results);
     results
