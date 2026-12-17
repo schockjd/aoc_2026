@@ -16,8 +16,13 @@ fn main() {
     let mut acc = vec![RangeInclusive::from(2026..=2026)];
 
     for (idx, instruction) in instructions.iter().enumerate() {
-        println!("Processing instruction {}/{}: {:?}", idx+1, instructions.len(), instruction);
-        let mut next_acc = Vec::with_capacity(acc.len()*2);
+        println!(
+            "Processing instruction {}/{}: {:?}",
+            idx + 1,
+            instructions.len(),
+            instruction
+        );
+        let mut next_acc = Vec::with_capacity(acc.len() * 2);
         let elapsed = std::time::Instant::now();
         for range in &acc {
             next_acc.extend(execute_backwards(range, instruction));
@@ -29,10 +34,15 @@ fn main() {
         acc = merge_ranges(next_acc);
         println!("Merging ranges took: {:?}", elapsed.elapsed());
         let sum = acc.iter().map(|r| r.last - r.start + 1).sum::<isize>();
-        println!("After processing instruction {}/{}: acc({}) = {}", idx+1, instructions.len(), acc.len(), sum);
+        println!(
+            "After processing instruction {}/{}: acc({}) = {}",
+            idx + 1,
+            instructions.len(),
+            acc.len(),
+            sum
+        );
     }
     //println!("Backwards results: ({:?})", acc);
-
 }
 
 #[derive(Debug, Clone)]
@@ -73,10 +83,16 @@ fn parse_instructions(input: &str) -> Vec<Instruction> {
             if let Some(cond) = caps.get(2) {
                 if let Some(lt_caps) = lt_cond_re.captures(cond.as_str()) {
                     let cond_value = lt_caps[1].parse::<isize>().unwrap();
-                    instructions.push(Instruction::Add(value, Some(Conditional::LessThan(cond_value))));
+                    instructions.push(Instruction::Add(
+                        value,
+                        Some(Conditional::LessThan(cond_value)),
+                    ));
                 } else if let Some(gt_caps) = gt_cond_re.captures(cond.as_str()) {
                     let cond_value = gt_caps[1].parse::<isize>().unwrap();
-                    instructions.push(Instruction::Add(value, Some(Conditional::GreaterThan(cond_value))));
+                    instructions.push(Instruction::Add(
+                        value,
+                        Some(Conditional::GreaterThan(cond_value)),
+                    ));
                 }
             } else {
                 instructions.push(Instruction::Add(value, None));
@@ -86,10 +102,16 @@ fn parse_instructions(input: &str) -> Vec<Instruction> {
             if let Some(cond) = caps.get(2) {
                 if let Some(lt_caps) = lt_cond_re.captures(cond.as_str()) {
                     let cond_value = lt_caps[1].parse::<isize>().unwrap();
-                    instructions.push(Instruction::Sub(value, Some(Conditional::LessThan(cond_value))));
+                    instructions.push(Instruction::Sub(
+                        value,
+                        Some(Conditional::LessThan(cond_value)),
+                    ));
                 } else if let Some(gt_caps) = gt_cond_re.captures(cond.as_str()) {
                     let cond_value = gt_caps[1].parse::<isize>().unwrap();
-                    instructions.push(Instruction::Sub(value, Some(Conditional::GreaterThan(cond_value))));
+                    instructions.push(Instruction::Sub(
+                        value,
+                        Some(Conditional::GreaterThan(cond_value)),
+                    ));
                 }
             } else {
                 instructions.push(Instruction::Sub(value, None));
@@ -99,14 +121,12 @@ fn parse_instructions(input: &str) -> Vec<Instruction> {
     instructions
 }
 
-
 #[allow(dead_code)]
 fn print_instructions(instructions: &[Instruction]) {
     for instruction in instructions {
         println!("{:?}", instruction);
     }
 }
-
 
 fn execute(acc: isize, instruction: &Instruction) -> isize {
     //println!("executing instruction - acc {}, instruction {:?}", acc, instruction);
@@ -140,18 +160,21 @@ fn merge_ranges(mut ranges: Vec<RangeInclusive<isize>>) -> Vec<RangeInclusive<is
     ranges.sort_unstable_by(|a, b| a.start.cmp(&b.start).then_with(|| a.last.cmp(&b.last)));
     let mut merged: Vec<RangeInclusive<isize>> = Vec::new();
     for range in ranges {
-        if let Some(prev) = merged.last_mut() {
-            if prev.last >= range.start - 1 {
-                *prev = RangeInclusive::from(prev.start..=prev.last.max(range.last));
-                continue;
-            }
+        if let Some(prev) = merged.last_mut()
+            && prev.last >= range.start - 1
+        {
+            *prev = RangeInclusive::from(prev.start..=prev.last.max(range.last));
+            continue;
         }
         merged.push(range);
     }
     merged
 }
 
-fn execute_backwards(acc: &RangeInclusive<isize>, instruction: &Instruction) -> Vec<RangeInclusive<isize>> {
+fn execute_backwards(
+    acc: &RangeInclusive<isize>,
+    instruction: &Instruction,
+) -> Vec<RangeInclusive<isize>> {
     //println!("executing instruction - acc {}, instruction {:?}", acc, instruction);
     let mut results = Vec::new();
     let (new_range, conditional) = match instruction {
@@ -171,10 +194,10 @@ fn execute_backwards(acc: &RangeInclusive<isize>, instruction: &Instruction) -> 
         Some(Conditional::LessThan(cond_value)) => {
             if new_range.last < *cond_value {
                 //println!("new_range is entirely less than conditional value: {:?}", cond_value);
-                results.push(new_range.clone());
+                results.push(new_range);
             } else if new_range.start < *cond_value {
                 //println!("new_range overlaps conditional value: {:?}", cond_value);
-                results.push(RangeInclusive::from(new_range.start..=*cond_value-1));
+                results.push(RangeInclusive::from(new_range.start..=*cond_value - 1));
             }
             if acc.start >= *cond_value {
                 results.push(*acc);
@@ -185,10 +208,10 @@ fn execute_backwards(acc: &RangeInclusive<isize>, instruction: &Instruction) -> 
         Some(Conditional::GreaterThan(cond_value)) => {
             if new_range.start > *cond_value {
                 //println!("new_range is entirely greater than conditional value: {:?}", cond_value);
-                results.push(new_range.clone());
+                results.push(new_range);
             } else if new_range.last > *cond_value {
                 //println!("new_range overlaps conditional value: {:?}", cond_value);
-              results.push(RangeInclusive::from(*cond_value + 1..=new_range.last));
+                results.push(RangeInclusive::from(*cond_value + 1..=new_range.last));
             }
             //println!("acc: {:?}, cond_value: {:?}", acc, cond_value);
             if acc.last < *cond_value {
@@ -200,7 +223,7 @@ fn execute_backwards(acc: &RangeInclusive<isize>, instruction: &Instruction) -> 
             }
         }
         None => {
-            results.push(new_range.clone());
+            results.push(new_range);
         }
     }
     for r in merge_ranges(results.clone()) {
