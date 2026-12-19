@@ -17,6 +17,7 @@ fn main() {
         });
     }
     for level in 1..=9 {
+        println!("Evaluating level {}", level);
         let room_keys = room_graphs.keys().cloned().collect::<Vec<char>>();
         for name in room_keys {
             //println!("Room {}", name);
@@ -133,38 +134,11 @@ impl Ord for VertexDistance {
     }
 }
 
-#[derive(Debug, Clone, Copy, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq,PartialOrd, Ord)]
 struct Edge {
     a: Vertex,
     b: Vertex,
     distance: usize,
-}
-
-impl PartialEq for Edge {
-    fn eq(&self, other: &Self) -> bool {
-        ((self.a == other.a && self.b == other.b) || (self.a == other.b && self.b == other.a))
-            && self.distance == other.distance
-    }
-}
-
-impl PartialOrd for Edge {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for Edge {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        if self.eq(other) {
-            return std::cmp::Ordering::Equal;
-        }
-        match self.distance.cmp(&other.distance) {
-            std::cmp::Ordering::Equal => {
-                return self.a.cmp(&other.a).then(self.b.cmp(&other.b));
-            }
-            other => return other,
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
